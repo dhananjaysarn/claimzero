@@ -118,6 +118,25 @@ app.put("/api/db", auth, (req, res) => {
   req.user.data = { policies, claims }; persist(); res.json({ ok: true });
 });
 app.get("/api/admin/events", auth, admin, (_, res) => res.json(db.events.slice(0, 50)));
+// Live news: fixed feed list only (no user-supplied URLs), cached 15 minutes
+const gn = q => "https://news.google.com/rss/search?hl=en-IN&gl=IN&ceid=IN:en&q=" + encodeURIComponent(q + " when:30d");
+const FEEDS = [["Claims", gn("India insurance claim settlement")], ["IRDAI", gn("IRDAI insurance rules")], ["Disputes", gn("India insurance ombudsman OR consumer commission claim")], ["ET BFSI", "https://bfsi.economictimes.indiatimes.com/rss/insurance"], ["Mint", "https://www.livemint.com/rss/insurance"]];
+let cache = { at: 0 };
+const tag = (x, t) => (new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`).exec(x)?.[1] ?? "").replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').trim();
+async function feed([name, url]) {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Mozilla/5.0 ClaimZero" } });
+    const items = [...(await r.text()).matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 6).map(([, x]) => ({ title: tag(x, "title"), link: tag(x, "link"), source: tag(x, "source") || name, date: Date.parse(tag(x, "pubDate")) || 0, topic: name })).filter(i => i.title && i.link.startsWith("https://"));
+    return { name, ok: items.length > 0, items };
+  } catch { return { name, ok: false, items: [] }; }
+}
+app.get("/api/live", auth, async (_, res) => {
+  if (Date.now() - cache.at > 15 * MIN) {
+    const all = await Promise.all(FEEDS.map(feed));
+    cache = { at: all.some(f => f.ok) ? Date.now() : 0, sources: all.map(({ name, ok }) => ({ name, ok })), items: all.flatMap(f => f.items).sort((a, b) => b.date - a.date) };
+  }
+  res.json(cache);
+});
 // Anything else under /api is treated as probing
 app.use((req, res) => { strike(req, "probe"); res.status(404).json({ error: "Not found" }); });
 app.use((err, req, res, _next) => { strike(req, "bad_request"); res.status(err.status ?? 500).json({ error: "Request failed" }); });

@@ -13,32 +13,42 @@ export function Gate({ children }: { children: (u: User, logout: () => void) => 
   const [mode, setMode] = useState<"login" | "register">("login");
   const [step, setStep] = useState<{ secret: string | null } | null>(null);
   const [err, setErr] = useState("");
+  const [pw, setPw] = useState(""); const [show, setShow] = useState(false); const [busy, setBusy] = useState(false);
   useEffect(() => { api("/api/me").then(setUser).catch(() => {}); }, []);
   if (user) return <>{children(user, () => api("/api/logout", "POST").finally(() => location.reload()))}</>;
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault(); setErr("");
+    e.preventDefault(); setErr(""); setBusy(true);
     const f = Object.fromEntries(new FormData(e.currentTarget));
     try {
       if (step) setUser(await api("/api/verify", "POST", f));
       else setStep(await api("/api/" + mode, "POST", f));
     } catch (x) { setErr((x as Error).message); }
+    setBusy(false);
   };
+  const score = [pw.length >= 10, /[A-Z]/.test(pw), /\d/.test(pw), /[^A-Za-z0-9]/.test(pw)].filter(Boolean).length;
   return (
-    <form key={step ? "code" : "password"} onSubmit={submit} className="box mx-auto mt-10 max-w-sm space-y-3">
-      <h1 className="text-2xl font-bold text-teal-800">ClaimZero</h1>
-      {step ? <>
-        {step.secret && <p className="text-sm">In your authenticator app, choose “Enter a setup key” (time based) and add:<br /><code className="break-all font-bold">{step.secret}</code></p>}
-        <input name="code" required inputMode="numeric" pattern="\d{6}" placeholder="6-digit code" className="field" autoComplete="one-time-code" />
-      </> : <>
-        <input name="email" type="email" required placeholder="Email" className="field" />
-        <input name="password" type="password" required minLength={10} placeholder="Password (10+ characters)" className="field" />
-      </>}
-      {err && <p role="alert" className="text-red-700">{err}</p>}
-      <button className="btn w-full">{step ? "Verify code" : mode === "login" ? "Log in" : "Create account"}</button>
-      <button type="button" className="text-sm underline" onClick={() => { setErr(""); if (step) setStep(null); else setMode(mode === "login" ? "register" : "login"); }}>
-        {step ? "Start again" : mode === "login" ? "New here? Create account" : "Have an account? Log in"}
-      </button>
-    </form>
+    <div className="grid min-h-screen place-items-center bg-gradient-to-br from-slate-900 to-indigo-900 p-4">
+      <form key={step ? "code" : "password"} onSubmit={submit} className="box w-full max-w-sm space-y-4">
+        <div><h1 className="text-3xl font-extrabold text-indigo-800">ClaimZero</h1><p className="text-sm text-slate-500">Your insurance claims, organised.</p></div>
+        <h2 className="text-lg font-semibold">{step ? "Step 2 of 2: verify it is you" : mode === "login" ? "Log in" : "Create your account"}</h2>
+        {step ? <>
+          {step.secret && <div className="rounded-xl bg-indigo-50 p-3 text-sm">In your authenticator app, choose “Enter a setup key” (time based):
+            <code className="mt-1 block break-all font-bold">{step.secret}</code>
+            <button type="button" className="underline" onClick={() => navigator.clipboard.writeText(step.secret!)}>Copy key</button></div>}
+          <label className="lbl">6-digit code<input name="code" required autoFocus inputMode="numeric" pattern="\d{6}" maxLength={6} autoComplete="one-time-code" className="field text-center text-2xl tracking-[0.5em]" /></label>
+        </> : <>
+          <label className="lbl">Email<input name="email" type="email" required autoComplete="email" placeholder="you@example.com" className="field" /></label>
+          <label className="lbl">Password<input name="password" type={show ? "text" : "password"} required minLength={10} value={pw} onChange={e => setPw(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} className="field" />
+            <span className="hint">At least 10 characters{mode === "register" && pw ? `. Strength: ${["Weak", "Weak", "Fair", "Good", "Strong"][score]}` : ""}</span></label>
+          <label className="flex gap-2 text-sm"><input type="checkbox" checked={show} onChange={() => setShow(!show)} />Show password</label>
+        </>}
+        {err && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{err}</p>}
+        <button className="btn w-full" disabled={busy}>{busy ? "Please wait…" : step ? "Verify code" : mode === "login" ? "Continue" : "Create account"}</button>
+        <button type="button" className="w-full text-sm underline" onClick={() => { setErr(""); if (step) setStep(null); else setMode(mode === "login" ? "register" : "login"); }}>
+          {step ? "Start again" : mode === "login" ? "New here? Create account" : "Have an account? Log in"}
+        </button>
+      </form>
+    </div>
   );
 }
 

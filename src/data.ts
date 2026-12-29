@@ -1,5 +1,5 @@
-export type Policy = { id: string; insurer: string; type: string; sumInsured: number; deductible: number; copay: number };
-export type Claim = { id: string; policyId: string; date: string; status: string; docs: string[] };
+export type Policy = { id: string; insurer: string; type: string; sumInsured: number; deductible: number; copay: number; endDate?: string };
+export type Claim = { id: string; policyId: string; date: string; status: string; docs: string[]; amount?: number; incident?: string };
 export const STATUSES = ["Preparing", "Filed with insurer", "Insurer asked for documents", "Approved by insurer", "Rejected by insurer", "Settled"];
 // General checklists. The policy wording and the insurer's claim form decide the real list.
 export const DOCS: Record<string, string[]> = {
