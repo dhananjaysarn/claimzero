@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { sb } from "./supabase";
 
-export const PAGES: Record<string, string> = { about: "About us", guide: "Guide", faq: "Q&A", reviews: "Reviews", contact: "Contact us", terms: "Terms", privacy: "Privacy policy", cookies: "Cookies", deletion: "Data deletion", rules: "Review rules", security: "Security", legal: "Legal" };
+export const PAGES: Record<string, string> = { about: "About us", guide: "Guide", faq: "Q&A", reviews: "Reviews", contact: "Contact us", terms: "Terms", privacy: "Privacy policy", cookies: "Cookies", deletion: "Data deletion", rules: "Review rules", security: "Security", legal: "Disclaimer", services: "Services", pricing: "Pricing", help: "Help", grievance: "Grievance redressal", copyright: "Copyright", accessibility: "Accessibility", sitemap: "Sitemap" };
 export const Footer = () => <footer className="mx-auto flex max-w-3xl flex-wrap justify-center gap-4 p-6 text-sm underline">{Object.entries(PAGES).map(([k, v]) => <a key={k} href={"/?page=" + k}>{v}</a>)}</footer>;
 
 const TEXT: Record<string, [string, string][]> = {
@@ -9,6 +9,11 @@ const TEXT: Record<string, [string, string][]> = {
   guide: [["1. Add your policy", "Sign up, open My policies and enter the insurer, cover type and sum insured."], ["2. Start a claim", "Tell your insurer quickly, then tick off documents and upload copies."], ["3. Track it", "Update the status as your insurer replies."], ["4. If it goes wrong", "Use Claim rejected? to get dates, steps and a complaint letter."]],
   terms: [["Using the service", "Use ClaimMadad only for your own lawful claims, with accurate information. Keep your password safe."], ["No guarantee", "Guidance, estimates and dates may be wrong or out of date. Your policy wording, your insurer and official authorities decide."], ["Your content", "You own what you upload. Do not upload anything you have no right to share."], ["Changes and closure", "We may change or stop the service, or remove abusive accounts and reviews. You can delete your account any time. Indian law applies."]],
   privacy: [["What we collect", "Email, password (stored only as a hash by Supabase), policy details, claim notes, documents you upload, reviews and contact messages. Documents may include health information."], ["Why we use it", "To run your account, store your claim records and reply to you, based on your consent. We do not sell your data or use it for advertising."], ["Who processes it", "Supabase stores data in Mumbai. Vercel hosts the site and Render fetches news; they process technical data such as IP addresses. Google Fonts serves our typeface."], ["How long", "Account data is kept until you delete it or your account. Contact messages are kept until handled or until you ask us to remove them. Provider backups and logs may last a little longer."], ["Your rights", "You can access, download, correct or delete your data and withdraw consent. Use Account or Contact us. Indian data protection law, including the DPDP Act as it comes into force, applies."], ["Children", "ClaimMadad is for people aged 18 or above."]],
+  services: [["Claim tracking", "Save policies, follow each claim and upload documents."], ["Checklists and estimate", "Know which papers to collect and get a rough amount."], ["Complaint letter maker", "Create a letter for rejected, delayed or underpaid claims."], ["Insurance news", "Headlines from several publishers."]],
+  pricing: [["Free", "ClaimMadad is currently free. We take no payments, so there is nothing to refund or cancel."], ["If this changes", "Any price will be shown clearly before you are asked to pay."]],
+  grievance: [["Complaint about ClaimMadad", "Send it through Contact us, starting your message with the word Grievance. Include what happened and the page."], ["What happens next", "We read it and reply to the email you give."], ["Complaint about your insurer", "We cannot decide it. Write to the insurer's Grievance Redressal Officer, then use Bima Bharosa (bimabharosa.irdai.gov.in) or the Insurance Ombudsman."]],
+  copyright: [["Our content", "The ClaimMadad name, logo, text and design belong to the project owner unless stated otherwise."], ["Other content", "News headlines and official names belong to their owners."], ["Report a problem", "If something here infringes your rights, tell us through Contact us with the page link."]],
+  accessibility: [["Our aim", "We want ClaimMadad to work with keyboards, screen readers and small screens, and to reduce motion when your device asks."], ["Current status", "No formal accessibility audit has been done yet."], ["Tell us", "If something is hard to use, send us a message through Contact us."]],
   cookies: [["What we store", "We use your browser's local storage to keep you logged in. We do not set advertising or analytics cookies."], ["Your control", "Log out or clear your browser storage to remove it."]],
   deletion: [["Delete everything yourself", "Log in, open Account and choose Delete account. This removes your account, policies, claims, documents and review."], ["Delete only part", "Delete single claims, policies or files in the app, or your review on the Reviews page."], ["Contact messages", "Ask us through Contact us to remove them."]],
   rules: [["One honest review", "One review per account, based on your own experience. We do not write or pay for reviews."], ["Moderation", "Reviews are checked before they appear. We remove abuse, spam and personal details. A low rating alone is never a reason to reject one."]],
@@ -70,6 +75,21 @@ function Reviews() {
   </>;
 }
 
+const GUIDES = [["claim-rejected", "Claim rejected"], ["claim-delayed", "Claim delayed"], ["claim-documents", "Claim documents"], ["start-claim", "How to file a claim"]];
+
+function Help() {
+  const [q, setQ] = useState("");
+  const all = [...FAQ.map(([h, p]) => ({ h, p, id: "faq" })), ...Object.entries(TEXT).flatMap(([id, rows]) => rows.map(([h, p]) => ({ h, p, id })))];
+  const words = q.toLowerCase().split(/\s+/).filter(w => w.length > 2);
+  const found = words.length ? all.filter(x => words.every(w => (x.h + " " + x.p).toLowerCase().includes(w))).slice(0, 10) : [];
+  return <>
+    <label className="lbl">Search for help<input type="search" className="field" value={q} onChange={e => setQ(e.target.value)} placeholder="Try: rejected, password, delete" /></label>
+    {words.length > 0 && !found.length && <p className="box">Nothing found. Try one simple word, or contact us.</p>}
+    {found.map(x => <a key={x.id + x.h} href={"/?page=" + x.id} className="box block"><b>{x.h}</b><p className="text-sm">{x.p}</p></a>)}
+    <div className="box flex flex-wrap gap-4 underline">{GUIDES.map(([u, l]) => <a key={u} href={"/" + u + ".html"}>{l}</a>)}<a href="/?page=faq">Q&A</a><a href="/?page=contact">Contact us</a></div>
+  </>;
+}
+
 function Contact() {
   const [msg, setMsg] = useState("");
   const send = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -93,8 +113,8 @@ export function Page({ id }: { id: string }) {
     <header className="bg-gradient-to-r from-slate-900 to-indigo-900 text-white"><a href="/" className="mx-auto flex max-w-3xl items-center gap-2 p-4 text-xl font-extrabold"><img src="/logo.svg" alt="" className="h-8 w-8" />ClaimMadad</a></header>
     <main className="rise mx-auto max-w-3xl space-y-4 p-4">
       <h1 className="text-3xl font-extrabold">{PAGES[id]}</h1>
-      {id === "reviews" ? <Reviews /> : id === "contact" ? <Contact /> : id === "faq" ? FAQ.map(([q, a]) => <details key={q} className="box"><summary className="cursor-pointer font-semibold">{q}</summary><p className="mt-2">{a}</p></details>) : TEXT[id].map(([h, p]) => <section key={h} className="box"><h2 className="font-bold">{h}</h2><p className="mt-1">{p}</p></section>)}
-      {["terms", "privacy", "cookies", "deletion", "rules", "security"].includes(id) && <p className="hint">Last updated 30 December 2026.</p>}
+      {id === "help" ? <Help /> : id === "sitemap" ? <ul className="box space-y-2 underline"><li><a href="/">Home and login</a></li>{Object.entries(PAGES).map(([k, v]) => <li key={k}><a href={"/?page=" + k}>{v}</a></li>)}{GUIDES.map(([u, l]) => <li key={u}><a href={"/" + u + ".html"}>{l}</a></li>)}</ul> : id === "reviews" ? <Reviews /> : id === "contact" ? <Contact /> : id === "faq" ? FAQ.map(([q, a]) => <details key={q} className="box"><summary className="cursor-pointer font-semibold">{q}</summary><p className="mt-2">{a}</p></details>) : TEXT[id].map(([h, p]) => <section key={h} className="box"><h2 className="font-bold">{h}</h2><p className="mt-1">{p}</p></section>)}
+      {["terms", "privacy", "cookies", "deletion", "rules", "security", "grievance", "copyright", "accessibility", "pricing"].includes(id) && <p className="hint">Last updated 30 December 2026.</p>}
     </main>
     <Footer />
   </div>;
