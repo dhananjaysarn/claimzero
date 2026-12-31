@@ -22,7 +22,7 @@ const stars = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
 const CATS = [["ease", "Ease of use"], ["clarity", "Clear guidance"], ["helpful", "Helped my problem"]] as const;
 const avg = (a: number[]) => a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : "-";
 
-function Stars({ label, value, set }: { label: string; value: number; set: (n: number) => void }) {
+function Stars({ label, value, set }: { key?: string; label: string; value: number; set: (n: number) => void }) {
   return <div role="group" aria-label={label} className="flex items-center justify-between gap-2"><span className="lbl">{label}</span><span>{[1, 2, 3, 4, 5].map(n => <button type="button" key={n} aria-label={n + " stars"} aria-pressed={value === n} className="text-3xl text-amber-500 hover:scale-125" onClick={() => set(n)}>{n <= value ? "★" : "☆"}</button>)}</span></div>;
 }
 
