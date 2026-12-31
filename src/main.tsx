@@ -1,15 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Policy, Claim, STATUSES, DOCS, STEPS } from "./data";
-import { Gate, Security, api, User } from "./auth";
+import { Policy, Claim, STATUSES, DOCS, STEPS, estimate, ombudsman, plus } from "./data";
+import { Gate, Account, Files, User } from "./auth";
+import { load, sync, DB } from "./supabase";
+import { Letter } from "./letter";
+import { Page, Footer, PAGES } from "./pages";
 import "./index.css";
 
-type DB = { policies: Policy[]; claims: Claim[] };
 type Props = { db: DB; save: (d: DB) => void; go: (t: string) => void };
 const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
 const today = () => new Date().toLocaleDateString("en-CA");
-const plus = (d: string, days: number, years = 0) => { const x = new Date(d); x.setUTCFullYear(x.getUTCFullYear() + years); x.setUTCDate(x.getUTCDate() + days); return x.toISOString().slice(0, 10); };
 const ICON: Record<string, string> = { Health: "🏥", Life: "🛡️", Motor: "🚗", Travel: "✈️", Home: "🏠" };
+
+const LABEL: Record<string, string> = { Home: "🏠 Home", Policies: "📋 My policies", Claims: "📂 My claims", Estimate: "🧮 How much will I get?", "Rejected?": "❌ Claim rejected?", News: "📰 News", Account: "👤 Account" };
 
 function Money({ label, hint, value, set, required }: { label: string; hint?: string; value: string; set: (v: string) => void; required?: boolean }) {
   return <label className="lbl">{label}<input className="field" type="number" inputMode="numeric" min={required ? 1 : 0} required={required} value={value} onChange={e => set(e.target.value)} placeholder="0" />
@@ -20,45 +23,53 @@ function App({ user, logout }: { user: User; logout: () => void }) {
   const [db, setDb] = useState<DB | null>(null);
   const [tab, go] = useState("Home");
   const [err, setErr] = useState("");
-  useEffect(() => { api("/api/db").then(setDb).catch(x => setErr(x.message)); }, []);
-  const save = (next: DB) => { setDb(next); api("/api/db", "PUT", next).then(() => setErr("")).catch(x => setErr("Not saved: " + x.message)); };
-  const tabs = ["Home", "Policies", "Claims", "Estimate", "Rejected?", ...(user.role === "admin" ? ["Security"] : [])];
+  useEffect(() => { load().then(setDb).catch(x => setErr(x.message)); }, []);
+  const save = (next: DB) => { const prev = db!; setDb(next); sync(prev, next).then(() => setErr("")).catch(x => setErr("Not saved, refresh and try again: " + x.message)); };
+  const tabs = ["Home", "Policies", "Claims", "Estimate", "Rejected?", "News", "Account"];
   return <>
     <header className="bg-gradient-to-r from-slate-900 to-indigo-900 text-white">
       <div className="mx-auto flex max-w-5xl items-center justify-between p-4">
-        <span className="text-xl font-extrabold">ClaimZero</span>
+        <span className="text-xl font-extrabold"><img src="/logo.svg" alt="" className="mr-2 inline h-8 w-8" />ClaimMadad</span>
         <button className="text-sm underline" onClick={logout}>Log out</button>
       </div>
     </header>
-    <nav className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100"><div className="mx-auto flex max-w-5xl gap-2 overflow-x-auto p-3">{tabs.map(t => <button key={t} onClick={() => go(t)} className={"chip " + (tab === t ? "chip-on" : "")}>{t}</button>)}</div></nav>
+    <nav className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100"><div className="mx-auto flex max-w-5xl gap-2 overflow-x-auto p-3">{tabs.map(t => <button key={t} aria-current={tab === t ? "page" : undefined} onClick={() => go(t)} className={"chip " + (tab === t ? "chip-on" : "")}>{LABEL[t]}</button>)}</div></nav>
     <main className="mx-auto max-w-5xl space-y-4 p-4">
       {err && <p role="alert" className="box text-red-700">{err}</p>}
-      {!db ? <p>Loading…</p> : tab === "Home" ? <Home db={db} save={save} go={go} /> : tab === "Policies" ? <Policies db={db} save={save} go={go} /> : tab === "Claims" ? <Claims db={db} save={save} go={go} /> : tab === "Estimate" ? <Estimate db={db} /> : tab === "Security" ? <Security /> : <Appeal />}
+      {!db ? <p>Loading…</p> : tab === "Home" ? <Home db={db} save={save} go={go} /> : tab === "Policies" ? <Policies db={db} save={save} go={go} /> : tab === "Claims" ? <Claims db={db} save={save} go={go} /> : tab === "Estimate" ? <Estimate db={db} /> : tab === "News" ? <News /> : tab === "Account" ? <Account user={user} logout={logout} /> : <><Appeal /><div className="mx-auto max-w-xl"><Letter /></div></>}
     </main>
+    <Footer />
   </>;
 }
 
 type Item = { title: string; link: string; source: string; date: number; topic: string };
-function Home({ db, go }: Props) {
+function News() {
   const [live, setLive] = useState<{ at: number; items: Item[]; sources: { name: string; ok: boolean }[] } | null>(null);
   const [msg, setMsg] = useState("Fetching latest news…");
   const [topic, setTopic] = useState("All");
   useEffect(() => {
-    const load = () => api("/api/live").then(d => { setLive(d); setMsg(""); }).catch(x => setMsg(x.message));
+    const load = () => fetch("/api/live").then(r => { if (!r.ok) throw new Error("News is unavailable right now."); return r.json(); }).then(d => { setLive(d); setMsg(""); }).catch(x => setMsg(x.message));
     load(); const t = setInterval(load, 15 * 60000); return () => clearInterval(t);
   }, []);
-  const open = db.claims.filter(c => c.status !== "Settled").length;
-  const due = db.policies.filter(p => p.endDate && p.endDate >= today() && p.endDate <= plus(today(), 30)).length;
   const items = (live?.items ?? []).filter(i => topic === "All" || i.topic === topic).slice(0, 12);
   return <>
-    <div className="grid grid-cols-3 gap-3">{([["Policies", db.policies.length, "Policies"], ["Open claims", open, "Claims"], ["Expiring in 30 days", due, "Policies"]] as const).map(([l, n, t]) => <button key={l} onClick={() => go(t)} className="box text-left"><span className="block text-3xl font-extrabold text-indigo-800">{n}</span><span className="text-sm">{l}</span></button>)}</div>
-    <h2 className="text-lg font-extrabold">Official help</h2>
-    <div className="grid gap-3 sm:grid-cols-3">{[["Bima Bharosa", "Register and track an insurance complaint", "https://bimabharosa.irdai.gov.in"], ["Insurance Ombudsman", "Free dispute resolution", "https://www.cioins.co.in"], ["IRDAI", "Regulator circulars and consumer information", "https://irdai.gov.in"]].map(([n, d, u]) => <a key={n} href={u} target="_blank" rel="noreferrer" className="box hover:border-indigo-600"><b>{n} ↗</b><span className="hint">{d}</span></a>)}</div>
     <h2 className="text-lg font-extrabold">Live insurance news</h2>
     {msg && <p className="box">{msg}</p>}
     {live && <><div className="flex gap-2 overflow-x-auto">{["All", ...live.sources.filter(s => s.ok).map(s => s.name)].map(n => <button key={n} onClick={() => setTopic(n)} className={"chip " + (topic === n ? "chip-on" : "")}>{n}</button>)}</div>
-      <p className="hint">{live.sources.filter(s => s.ok).length} of {live.sources.length} feeds working{live.at ? `, updated ${new Date(live.at).toLocaleTimeString()}` : ""}. Headlines belong to their publishers and are not verified by ClaimZero.</p></>}
+      <p className="hint">{live.sources.filter(s => s.ok).length} of {live.sources.length} feeds working{live.at ? `, updated ${new Date(live.at).toLocaleTimeString()}` : ""}. Headlines belong to their publishers and are not verified by ClaimMadad.</p></>}
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{items.map(i => <a key={i.link} href={i.link} target="_blank" rel="noreferrer" className="box flex flex-col justify-between gap-3 hover:border-indigo-600"><b className="text-sm">{i.title}</b><span className="text-xs text-slate-500">{i.source}{i.date ? ", " + new Date(i.date).toLocaleDateString("en-IN") : ""}</span></a>)}</div>
+  </>;
+}
+
+function Home({ db, go }: Props) {
+  const open = db.claims.filter(c => c.status !== "Settled").length;
+  const due = db.policies.filter(p => p.endDate && p.endDate >= today() && p.endDate <= plus(today(), 30)).length;
+  const next = db.claims.find(c => c.status === "Preparing" || c.status === "Insurer asked for documents");
+  return <>
+    <div className="grid grid-cols-3 gap-3">{([["Policies", db.policies.length, "Policies"], ["Open claims", open, "Claims"], ["Expiring in 30 days", due, "Policies"]] as const).map(([l, n, t]) => <button key={l} onClick={() => go(t)} className="box text-left"><span className="block text-3xl font-extrabold text-indigo-800">{n}</span><span className="text-sm">{l}</span></button>)}</div>
+    <div className="box flex flex-wrap items-center justify-between gap-3"><b>{next ? "Next step: finish the documents for your open claim" : db.policies.length ? "✅ Nothing pending right now" : "👋 Start here: add your first policy"}</b><button className="btn" onClick={() => go(next ? "Claims" : "Policies")}>{next ? "Open claims" : "Policies"}</button></div>
+    <h2 className="text-lg font-extrabold">Official help</h2>
+    <div className="grid gap-3 sm:grid-cols-3">{[["Bima Bharosa", "Register and track an insurance complaint", "https://bimabharosa.irdai.gov.in"], ["Insurance Ombudsman", "Free dispute resolution", "https://www.cioins.co.in"], ["IRDAI", "Regulator circulars and consumer information", "https://irdai.gov.in"]].map(([n, d, u]) => <a key={n} href={u} target="_blank" rel="noreferrer" className="box hover:border-indigo-600"><b>{n} ↗</b><span className="hint">{d}</span></a>)}</div>
   </>;
 }
 
@@ -113,6 +124,7 @@ function Claims({ db, save, go }: Props) {
         </div>
         <div><p className="lbl">Documents: {done} of {DOCS[p.type].length}</p><progress className="w-full accent-indigo-700" value={done} max={DOCS[p.type].length} />
           <div className="grid gap-2 sm:grid-cols-2">{DOCS[p.type].map(d => <label key={d} className="flex gap-2 rounded-xl border border-slate-200 p-3 text-sm"><input type="checkbox" checked={c.docs.includes(d)} onChange={() => edit({ ...c, docs: c.docs.includes(d) ? c.docs.filter(x => x !== d) : [...c.docs, d] })} />{d}</label>)}</div></div>
+        <Files claimId={c.id} />
         <button className="text-sm text-red-700 underline" onClick={() => confirm("Delete this claim?") && save({ ...db, claims: db.claims.filter(x => x.id !== c.id) })}>Delete claim</button>
       </div>;
     })}
@@ -123,7 +135,7 @@ function Estimate({ db }: { db: DB }) {
   const [id, setId] = useState(""); const [bill, setBill] = useState(""); const [out, setOut] = useState("");
   const p = db.policies.find(x => x.id === id) ?? db.policies[0];
   if (!p) return <p className="box">Add a policy first.</p>;
-  const base = Math.max(0, +bill - +out - p.deductible), share = base * p.copay / 100, est = Math.min(base - share, p.sumInsured);
+  const { share, est } = estimate(+bill, +out, p);
   return <div className="grid items-start gap-4 md:grid-cols-2">
     <div className="box space-y-4">
       <label className="lbl">Policy<select className="field" value={p.id} onChange={e => setId(e.target.value)}>{db.policies.map(x => <option key={x.id} value={x.id}>{x.insurer} ({x.type})</option>)}</select></label>
@@ -140,12 +152,12 @@ function Estimate({ db }: { db: DB }) {
 
 function Appeal() {
   const [kind, setKind] = useState("rejected"); const [date, setDate] = useState("");
-  const from = date && (kind === "rejected" ? date : plus(date, 30));
+  const window_ = date ? ombudsman(kind as "rejected" | "silent", date) : null;
   return <div className="box mx-auto max-w-xl space-y-4">
     <h2 className="text-lg font-extrabold">Challenge a decision</h2>
     <label className="lbl">What happened?<select className="field" value={kind} onChange={e => setKind(e.target.value)}><option value="rejected">Insurer rejected my complaint</option><option value="silent">I complained and got no reply</option></select></label>
     <label className="lbl">{kind === "rejected" ? "Date of rejection" : "Date you complained"}<input type="date" max={today()} className="field" value={date} onChange={e => setDate(e.target.value)} /></label>
-    {from && <p className="rounded-xl bg-indigo-50 p-3 font-semibold">Insurance Ombudsman: file between {from} and about {plus(from, 0, 1)}.</p>}
+    {window_ && <p className="rounded-xl bg-indigo-50 p-3 font-semibold">Insurance Ombudsman: file between {window_.from} and about {window_.until}.</p>}
     <ol className="list-decimal space-y-1 pl-5 text-sm">
       <li>Ask for the rejection reason in writing, with the policy clause.</li>
       <li>Write to the insurer’s Grievance Redressal Officer with your evidence.</li>
@@ -156,4 +168,5 @@ function Appeal() {
   </div>;
 }
 
-createRoot(document.getElementById("root")!).render(<Gate>{(user, logout) => <App user={user} logout={logout} />}</Gate>);
+const page = new URLSearchParams(location.search).get("page") ?? "";
+createRoot(document.getElementById("root")!).render(Object.hasOwn(PAGES, page) ? <Page id={page} /> : <Gate>{(user, logout) => <App user={user} logout={logout} />}</Gate>);

@@ -1,70 +1,134 @@
 import React, { useEffect, useState } from "react";
+import { sb, load, removeFiles, folder } from "./supabase";
+import { Landing } from "./landing";
 
-export type User = { email: string; role: "admin" | "user" };
-export async function api(url: string, method = "GET", body?: unknown) {
-  const r = await fetch(url, { method, headers: { "Content-Type": "application/json", "x-cz": "1" }, body: body ? JSON.stringify(body) : undefined });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error ?? "Server not reachable.");
-  return j;
-}
+type Mode = "login" | "register" | "forgot" | "code" | "reset";
+export type User = { id: string; email: string };
 
 export function Gate({ children }: { children: (u: User, logout: () => void) => React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [step, setStep] = useState<{ secret: string | null } | null>(null);
-  const [err, setErr] = useState("");
-  const [pw, setPw] = useState(""); const [show, setShow] = useState(false); const [busy, setBusy] = useState(false);
-  useEffect(() => { api("/api/me").then(setUser).catch(() => {}); }, []);
-  if (user) return <>{children(user, () => api("/api/logout", "POST").finally(() => location.reload()))}</>;
+  const [form, setForm] = useState(false);
+  const [mode, setMode] = useState<Mode>("login");
+  const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
+  const [recovering, setRecovering] = useState(location.hash.includes("type=recovery"));
+
+  async function check() {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) return setUser(null);
+    const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (data?.nextLevel === "aal2" && data.currentLevel !== "aal2") { setForm(true); return setMode("code"); }
+    if (recovering) { setForm(true); return setMode("reset"); }
+    setUser({ id: session.user.id, email: session.user.email! });
+  }
+  useEffect(() => {
+    const { data } = sb.auth.onAuthStateChange(e => { if (e === "PASSWORD_RECOVERY") { setRecovering(true); setUser(null); setForm(true); setMode("reset"); } });
+    check();
+    return () => data.subscription.unsubscribe();
+  }, []);
+  const logout = () => sb.auth.signOut().finally(() => location.assign("/"));
+  if (user) return <>{children(user, logout)}</>;
+
+  if (!form && mode === "login") return <Landing start={m => { setMode(m); setForm(true); }} />;
+
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault(); setErr(""); setBusy(true);
-    const f = Object.fromEntries(new FormData(e.currentTarget));
+    e.preventDefault(); setMsg(""); setBusy(true);
+    const { email, password, code } = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     try {
-      if (step) setUser(await api("/api/verify", "POST", f));
-      else setStep(await api("/api/" + mode, "POST", f));
-    } catch (x) { setErr((x as Error).message); }
+      let error: Error | null = null;
+      if (mode === "login") { ({ error } = await sb.auth.signInWithPassword({ email, password })); if (!error) await check(); }
+      if (mode === "register") { ({ error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } })); if (!error) setMsg("Check your email to confirm, then log in."); }
+      if (mode === "forgot") { ({ error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin })); if (!error) setMsg("If that email has an account, a reset link is on its way."); }
+      if (mode === "code") {
+        const f = await sb.auth.mfa.listFactors();
+        ({ error } = await sb.auth.mfa.challengeAndVerify({ factorId: f.data!.totp[0].id, code })); if (!error) await check();
+      }
+      if (mode === "reset") { ({ error } = await sb.auth.updateUser({ password })); if (!error) location.assign("/"); }
+      if (error) setMsg(error.message);
+    } catch { setMsg("Something went wrong. Try again."); }
     setBusy(false);
   };
-  const score = [pw.length >= 10, /[A-Z]/.test(pw), /\d/.test(pw), /[^A-Za-z0-9]/.test(pw)].filter(Boolean).length;
+  const title = { login: "Log in", register: "Create your account", forgot: "Reset password", code: "Enter your 2FA code", reset: "Set a new password" }[mode];
   return (
-    <div className="grid min-h-screen place-items-center bg-gradient-to-br from-slate-900 to-indigo-900 p-4">
-      <form key={step ? "code" : "password"} onSubmit={submit} className="box w-full max-w-sm space-y-4">
-        <div><h1 className="text-3xl font-extrabold text-indigo-800">ClaimZero</h1><p className="text-sm text-slate-500">Your insurance claims, organised.</p></div>
-        <h2 className="text-lg font-semibold">{step ? "Step 2 of 2: verify it is you" : mode === "login" ? "Log in" : "Create your account"}</h2>
-        {step ? <>
-          {step.secret && <div className="rounded-xl bg-indigo-50 p-3 text-sm">In your authenticator app, choose “Enter a setup key” (time based):
-            <code className="mt-1 block break-all font-bold">{step.secret}</code>
-            <button type="button" className="underline" onClick={() => navigator.clipboard.writeText(step.secret!)}>Copy key</button></div>}
-          <label className="lbl">6-digit code<input name="code" required autoFocus inputMode="numeric" pattern="\d{6}" maxLength={6} autoComplete="one-time-code" className="field text-center text-2xl tracking-[0.5em]" /></label>
-        </> : <>
-          <label className="lbl">Email<input name="email" type="email" required autoComplete="email" placeholder="you@example.com" className="field" /></label>
-          <label className="lbl">Password<input name="password" type={show ? "text" : "password"} required minLength={10} value={pw} onChange={e => setPw(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} className="field" />
-            <span className="hint">At least 10 characters{mode === "register" && pw ? `. Strength: ${["Weak", "Weak", "Fair", "Good", "Strong"][score]}` : ""}</span></label>
-          <label className="flex gap-2 text-sm"><input type="checkbox" checked={show} onChange={() => setShow(!show)} />Show password</label>
-        </>}
-        {err && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{err}</p>}
-        <button className="btn w-full" disabled={busy}>{busy ? "Please wait…" : step ? "Verify code" : mode === "login" ? "Continue" : "Create account"}</button>
-        <button type="button" className="w-full text-sm underline" onClick={() => { setErr(""); if (step) setStep(null); else setMode(mode === "login" ? "register" : "login"); }}>
-          {step ? "Start again" : mode === "login" ? "New here? Create account" : "Have an account? Log in"}
-        </button>
+    <div className="aurora grid min-h-screen place-items-center bg-gradient-to-br from-slate-900 to-indigo-900 p-4">
+      <form key={mode} onSubmit={submit} className="box w-full max-w-sm space-y-4">
+        <div><h1 className="text-3xl font-extrabold text-indigo-800"><img src="/logo.svg" alt="" className="mr-2 inline h-10 w-10" />ClaimMadad</h1><p className="text-sm text-slate-500">Easy help for insurance claims.</p></div>
+        <button type="button" className="text-sm underline" onClick={() => { setForm(false); setMode("login"); }}>← Home</button>
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {["login", "register", "forgot"].includes(mode) && <label className="lbl">Email<input name="email" type="email" required autoComplete="email" className="field" /></label>}
+        {["login", "register", "reset"].includes(mode) && <label className="lbl">Password<input name="password" type="password" required minLength={mode === "login" ? 1 : 10} autoComplete={mode === "login" ? "current-password" : "new-password"} className="field" />{mode !== "login" && <span className="hint">At least 10 characters</span>}</label>}
+        {mode === "code" && <label className="lbl">6-digit code<input name="code" required autoFocus inputMode="numeric" pattern="\d{6}" maxLength={6} className="field text-center text-2xl tracking-[0.4em]" /></label>}
+        {mode === "register" && <label className="flex gap-2 text-sm"><input type="checkbox" required />I agree that ClaimMadad stores my policy details and documents so I can manage claims. I can delete them any time. I accept the <a className="underline" href="/?page=terms" target="_blank">Terms</a> and <a className="underline" href="/?page=privacy" target="_blank">Privacy policy</a>.</label>}
+        {msg && <p role="status" className="rounded-xl bg-indigo-50 p-3 text-sm">{msg}</p>}
+        <button className="btn w-full" disabled={busy}>{busy ? "Please wait…" : "Continue"}</button>
+        {mode === "code" || mode === "reset" ? <button type="button" className="text-sm underline" onClick={logout}>Cancel</button> :
+          <div className="flex justify-between text-sm underline">
+            <button type="button" onClick={() => { setMsg(""); setMode(mode === "login" ? "register" : "login"); }}>{mode === "login" ? "Create account" : "Back to log in"}</button>
+            {mode === "login" && <button type="button" onClick={() => { setMsg(""); setMode("forgot"); }}>Forgot password?</button>}
+          </div>}
       </form>
     </div>
   );
 }
 
-type Ev = { at: string; type: string; ip: string; email: string; path: string };
-export function Security() {
-  const [events, setEvents] = useState<Ev[]>([]);
-  const [status, setStatus] = useState("Connecting…");
-  useEffect(() => {
-    const load = () => api("/api/admin/events").then(e => { setEvents(e); setStatus("Live, updates every 3 seconds"); }).catch(x => setStatus(x.message));
-    load(); const t = setInterval(load, 3000); return () => clearInterval(t);
-  }, []);
-  const bad = events.filter(e => e.type !== "login_ok").length;
+export function Account({ user, logout }: { user: User; logout: () => void }) {
+  const [factor, setFactor] = useState<string | null>(null);
+  const [qr, setQr] = useState<{ id: string; img: string; key: string } | null>(null);
+  const [code, setCode] = useState(""); const [msg, setMsg] = useState("");
+  const refresh = () => sb.auth.mfa.listFactors().then(r => setFactor(r.data?.totp[0]?.id ?? null));
+  useEffect(() => { refresh(); }, []);
+  const enroll = async () => {
+    const list = await sb.auth.mfa.listFactors();
+    for (const f of list.data?.all ?? []) if (f.status !== "verified") await sb.auth.mfa.unenroll({ factorId: f.id });
+    const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp" });
+    if (error) return setMsg(error.message);
+    setQr({ id: data.id, img: data.totp.qr_code, key: data.totp.secret });
+  };
+  const verify = async () => {
+    const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: qr!.id, code });
+    if (error) return setMsg(error.message);
+    setQr(null); setMsg("2FA is on."); refresh();
+  };
+  const disable = async () => { const { error } = await sb.auth.mfa.unenroll({ factorId: factor! }); setMsg(error?.message ?? "2FA is off."); refresh(); };
+  const exportData = async () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(await load(), null, 2)], { type: "application/json" }));
+    a.download = "claimmadad-data.json"; a.click();
+  };
+  const destroy = async () => {
+    if (!confirm("Delete your account, claims and documents permanently?")) return;
+    try {
+      for (const c of (await load()).claims) await removeFiles(c.id);
+      const { error } = await sb.rpc("delete_account");
+      if (error) throw error;
+      logout();
+    } catch (e) { setMsg((e as Error).message); }
+  };
+  return <div className="box mx-auto max-w-xl space-y-4">
+    <h2 className="text-lg font-extrabold">Account<span className="hint">{user.email}</span></h2>
+    {msg && <p role="status" className="rounded-xl bg-indigo-50 p-3 text-sm">{msg}</p>}
+    {qr ? <div className="space-y-2"><img src={qr.img} alt="2FA QR code" className="mx-auto w-44 bg-white" /><p className="break-all text-sm">Or enter this key: <b>{qr.key}</b></p>
+      <input className="field" inputMode="numeric" maxLength={6} placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value)} /><button className="btn" onClick={verify}>Turn on 2FA</button></div>
+      : <button className="btn" onClick={factor ? disable : enroll}>{factor ? "Turn off 2FA" : "Set up 2FA (recommended)"}</button>}
+    <p className="hint">Privacy: we store your email, policy details, claim notes and uploaded documents in Supabase (Mumbai region), only to run this service.</p>
+    <div className="flex gap-4"><button className="underline" onClick={exportData}>Download my data</button><button className="text-red-700 underline" onClick={destroy}>Delete account</button></div>
+  </div>;
+}
+
+export function Files({ claimId }: { claimId: string }) {
+  const [files, setFiles] = useState<string[]>([]); const [msg, setMsg] = useState("");
+  const refresh = async () => { const r = await sb.storage.from("docs").list(await folder(claimId)); setFiles(r.data?.map(f => f.name) ?? []); if (r.error) setMsg(r.error.message); };
+  useEffect(() => { refresh(); }, [claimId]);
+  const upload = async (file?: File) => {
+    if (!file) return;
+    setMsg("Uploading…");
+    const { error } = await sb.storage.from("docs").upload(`${await folder(claimId)}/${Date.now()}-${file.name.replace(/[^\w.-]/g, "_")}`, file);
+    setMsg(error?.message ?? ""); refresh();
+  };
+  const open = async (n: string) => { const { data } = await sb.storage.from("docs").createSignedUrl(`${await folder(claimId)}/${n}`, 60, { download: true }); if (data) location.assign(data.signedUrl); };
+  const remove = async (n: string) => { if (confirm("Delete this file?")) { await sb.storage.from("docs").remove([`${await folder(claimId)}/${n}`]); refresh(); } };
   return <div className="space-y-2">
-    <p className="box"><b>{bad}</b> warnings in the last {events.length} events<br /><span className="text-sm">{status}</span></p>
-    {events.map((e, i) => <div key={i} className={`box !p-2 text-sm ${e.type === "login_ok" ? "" : "border-l-4 !border-l-red-600"}`}>
-      <b>{e.type.replaceAll("_", " ")}</b> {e.email}<br />{new Date(e.at).toLocaleTimeString()}, {e.ip}, {e.path}
-    </div>)}
+    <label className="lbl">Upload a document<input type="file" accept=".pdf,.jpg,.jpeg,.png" className="field" onChange={e => { upload(e.target.files?.[0]); e.target.value = ""; }} /><span className="hint">PDF, JPG or PNG, up to 5 MB</span></label>
+    {msg && <p className="text-sm">{msg}</p>}
+    {files.map(n => <p key={n} className="flex justify-between gap-2 text-sm"><button className="break-all text-left underline" onClick={() => open(n)}>{n.replace(/^\d+-/, "")}</button><button className="text-red-700" onClick={() => remove(n)}>Remove</button></p>)}
   </div>;
 }

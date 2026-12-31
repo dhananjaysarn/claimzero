@@ -10,3 +10,13 @@ export const DOCS: Record<string, string[]> = {
   Home: ["Claim form", "Proof of ownership", "Damage photos", "Repair estimate", "FIR or fire report, if relevant"],
 };
 export const STEPS = ["Tell your insurer or TPA as soon as possible, within the time in your policy.", "Collect the documents below and keep copies.", "File only through the insurer's official website, app, branch or TPA.", "Save the claim number and every reply."];
+
+export function estimate(bill: number, excluded: number, p: Pick<Policy, "deductible" | "copay" | "sumInsured">) {
+  const base = Math.max(0, bill - excluded - p.deductible), share = base * p.copay / 100;
+  return { share, est: Math.min(base - share, p.sumInsured) };
+}
+export const plus = (d: string, days: number, years = 0) => { const x = new Date(d); x.setUTCFullYear(x.getUTCFullYear() + years); x.setUTCDate(x.getUTCDate() + days); return x.toISOString().slice(0, 10); };
+export function ombudsman(kind: "rejected" | "silent", date: string) {
+  const from = kind === "rejected" ? date : plus(date, 30);
+  return { from, until: plus(from, 0, 1) };
+}

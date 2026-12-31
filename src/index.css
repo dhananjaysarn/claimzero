@@ -1,5 +1,6 @@
 @import "tailwindcss";
 body { font-family: "Plus Jakarta Sans", system-ui, sans-serif; @apply bg-slate-100 text-slate-900; }
+button, a { @apply cursor-pointer transition; }
 .box { @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm; }
 .field { @apply mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 font-normal outline-none focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100; }
 .lbl { @apply block text-sm font-semibold text-slate-700; }
@@ -7,3 +8,12 @@ body { font-family: "Plus Jakarta Sans", system-ui, sans-serif; @apply bg-slate-
 .btn { @apply rounded-xl bg-indigo-700 px-5 py-3 font-semibold text-white hover:bg-indigo-800 disabled:opacity-50; }
 .chip { @apply rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold whitespace-nowrap; }
 .chip-on { @apply border-indigo-700 bg-indigo-700 text-white; }
+
+.aurora { position: relative; isolation: isolate; overflow: hidden; }
+.aurora::before, .aurora::after { content: ""; position: absolute; z-index: -1; width: 28rem; height: 28rem; border-radius: 50%; filter: blur(80px); opacity: .45; animation: drift 14s ease-in-out infinite alternate; pointer-events: none; }
+.aurora::before { background: #6366f1; top: -8rem; left: -8rem; }
+.aurora::after { background: #f59e0b; bottom: -10rem; right: -8rem; animation-delay: -7s; }
+@keyframes drift { to { transform: translate(6rem, 4rem) scale(1.2); } }
+.rise { animation: rise .5s ease both; }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .aurora::before, .aurora::after, .rise { animation: none; } }
