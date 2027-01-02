@@ -8,6 +8,7 @@ export type User = { id: string; email: string };
 export function Gate({ children }: { children: (u: User, logout: () => void) => React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [form, setForm] = useState(false);
+  const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<Mode>("login");
   const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
   const [recovering, setRecovering] = useState(location.hash.includes("type=recovery"));
@@ -22,12 +23,13 @@ export function Gate({ children }: { children: (u: User, logout: () => void) => 
   }
   useEffect(() => {
     const { data } = sb.auth.onAuthStateChange(e => { if (e === "PASSWORD_RECOVERY") { setRecovering(true); setUser(null); setForm(true); setMode("reset"); } });
-    check();
+    check().finally(() => setReady(true));
     return () => data.subscription.unsubscribe();
   }, []);
   const logout = () => sb.auth.signOut().finally(() => location.assign("/"));
   if (user) return <>{children(user, logout)}</>;
 
+  if (!ready) return <p className="p-6">Loading…</p>;
   if (!form && mode === "login") return <Landing start={m => { setMode(m); setForm(true); }} />;
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -88,6 +90,11 @@ export function Account({ user, logout }: { user: User; logout: () => void }) {
     if (error) return setMsg(error.message);
     setQr(null); setMsg("2FA is on."); refresh();
   };
+  const changePassword = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); const form = e.currentTarget;
+    const { error } = await sb.auth.updateUser({ password: String(new FormData(form).get("password")) });
+    setMsg(error?.message ?? "Password changed."); if (!error) form.reset();
+  };
   const disable = async () => { const { error } = await sb.auth.mfa.unenroll({ factorId: factor! }); setMsg(error?.message ?? "2FA is off."); refresh(); };
   const exportData = async () => {
     const a = document.createElement("a");
@@ -109,6 +116,7 @@ export function Account({ user, logout }: { user: User; logout: () => void }) {
     {qr ? <div className="space-y-2"><img src={qr.img} alt="2FA QR code" className="mx-auto w-44 bg-white" /><p className="break-all text-sm">Or enter this key: <b>{qr.key}</b></p>
       <input className="field" inputMode="numeric" maxLength={6} placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value)} /><button className="btn" onClick={verify}>Turn on 2FA</button></div>
       : <button className="btn" onClick={factor ? disable : enroll}>{factor ? "Turn off 2FA" : "Set up 2FA (recommended)"}</button>}
+    <form onSubmit={changePassword} className="space-y-2"><label className="lbl">New password<input name="password" type="password" required minLength={10} autoComplete="new-password" className="field" /></label><button className="chip">Change password</button></form>
     <p className="hint">Privacy: we store your email, policy details, claim notes and uploaded documents in Supabase (Mumbai region), only to run this service.</p>
     <div className="flex gap-4"><button className="underline" onClick={exportData}>Download my data</button><button className="text-red-700 underline" onClick={destroy}>Delete account</button></div>
   </div>;

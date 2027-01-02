@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { DOCS, plus, ombudsman } from "./data";
 import { Letter } from "./letter";
+import { remind } from "./ics";
 
 type L = "en" | "hi" | "mr";
 const I = { en: 0, hi: 1, mr: 2 };
@@ -48,7 +49,8 @@ function Delay() {
   const [date, setDate] = useState("");
   return <div className="box space-y-2"><h2 className="font-bold">Escalation dates</h2>
     <label className="lbl">Date you complained to the insurer<input type="date" className="field" value={date} onChange={e => setDate(e.target.value)} /></label>
-    {date && <p className="rounded-xl bg-indigo-50 p-3 text-sm">No reply by {plus(date, 30)}? You can go to the Insurance Ombudsman until about {ombudsman("silent", date).until}. Bima Bharosa can be used before that.</p>}</div>;
+    {date && <p className="rounded-xl bg-indigo-50 p-3 text-sm">No reply by {plus(date, 30)}? You can go to the Insurance Ombudsman until about {ombudsman("silent", date).until}. Bima Bharosa can be used before that.</p>}
+    {date && <button className="chip" onClick={() => remind("Insurer reply due: escalate if none", plus(date, 30))}>🔔 Remind me</button>}</div>;
 }
 
 export function Topic({ id }: { id: string }) {

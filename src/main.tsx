@@ -5,6 +5,7 @@ import { Gate, Account, Files, User } from "./auth";
 import { load, sync, DB } from "./supabase";
 import { Letter } from "./letter";
 import { Page, Footer, PAGES } from "./pages";
+import { remind } from "./ics";
 import "./index.css";
 
 type Props = { db: DB; save: (d: DB) => void; go: (t: string) => void };
@@ -100,7 +101,8 @@ function Policies({ db, save, go }: Props) {
       {!db.policies.length && <p className="box">No policies yet. Your saved policies appear here.</p>}
       {db.policies.map(p => <div key={p.id} className="box space-y-3">
         <p><span className="text-2xl">{ICON[p.type]}</span> <b>{p.insurer}</b><span className="hint">{p.type} cover, {inr(p.sumInsured)}{p.endDate ? `, ends ${p.endDate}` : ""}</span></p>
-        <div className="flex gap-3"><button className="btn" onClick={() => start(p)}>Start claim</button>
+        <div className="flex flex-wrap gap-3"><button className="btn" onClick={() => start(p)}>Start claim</button>
+          {p.endDate && <button className="chip" onClick={() => remind(`Renew ${p.type} policy: ${p.insurer}`, p.endDate!)}>🔔 Renewal reminder</button>}
           <button className="text-sm text-red-700 underline" onClick={() => confirm("Delete this policy and its claims?") && save({ policies: db.policies.filter(x => x.id !== p.id), claims: db.claims.filter(c => c.policyId !== p.id) })}>Delete</button></div>
       </div>)}
     </div>
@@ -158,6 +160,7 @@ function Appeal() {
     <label className="lbl">What happened?<select className="field" value={kind} onChange={e => setKind(e.target.value)}><option value="rejected">Insurer rejected my complaint</option><option value="silent">I complained and got no reply</option></select></label>
     <label className="lbl">{kind === "rejected" ? "Date of rejection" : "Date you complained"}<input type="date" max={today()} className="field" value={date} onChange={e => setDate(e.target.value)} /></label>
     {window_ && <p className="rounded-xl bg-indigo-50 p-3 font-semibold">Insurance Ombudsman: file between {window_.from} and about {window_.until}.</p>}
+    {window_ && <button className="chip" onClick={() => remind("Last date to approach Insurance Ombudsman", window_.until)}>🔔 Add last date to calendar</button>}
     <ol className="list-decimal space-y-1 pl-5 text-sm">
       <li>Ask for the rejection reason in writing, with the policy clause.</li>
       <li>Write to the insurer’s Grievance Redressal Officer with your evidence.</li>
@@ -168,5 +171,11 @@ function Appeal() {
   </div>;
 }
 
+class Safe extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+  declare props: { children: React.ReactNode };
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? <div className="box m-4 space-y-3"><p>Something went wrong.</p><button className="btn" onClick={() => location.assign("/")}>Reload</button></div> : this.props.children; }
+}
 const page = new URLSearchParams(location.search).get("page") ?? "";
-createRoot(document.getElementById("root")!).render(Object.hasOwn(PAGES, page) ? <Page id={page} /> : <Gate>{(user, logout) => <App user={user} logout={logout} />}</Gate>);
+createRoot(document.getElementById("root")!).render(<Safe>{Object.hasOwn(PAGES, page) ? <Page id={page} /> : <Gate>{(user, logout) => <App user={user} logout={logout} />}</Gate>}</Safe>);
